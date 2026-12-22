@@ -36,7 +36,7 @@ Two concurrent requests could each see remaining budget and both spend it. Reser
 - gateway.py: orchestration, error shape, streaming and cache, schema repair, trace accounting
 - providers.py: HTTP adapters, SSE parser, breaker and model ranking
 - guards.py: privacy patterns and JSON validation
-- cache.py: 384-dimensional MiniLM embeddings, cosine, scope, lexical gates
+- cache.py: 768-dimensional Gemini embeddings (optional 384-dimensional MiniLM), cosine, scope, lexical gates
 - traces.py / worker.py: asynchronous export, persistence, eval job loop
 - agent.py: strict business rule tool execution; agent calls gateway, not providers
 - control.py / static: authenticated operational UI and APIs

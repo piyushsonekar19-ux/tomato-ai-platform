@@ -1,9 +1,9 @@
-# Optional Render Blueprint. Paid instances/storage may be required; review costs first.
+# Optional free-tier Render Blueprint. Review plan limits; no paid upgrades without approval.
 services:
   - type: web
     name: tomato-ai
     runtime: docker
-    plan: standard
+    plan: free
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
@@ -30,11 +30,11 @@ services:
       - key: MOCK_PROVIDERS
         value: "0"
       - key: EMBEDDING_BACKEND
-        value: sentence-transformers
+        value: gemini
   - type: keyvalue
     name: tomato-redis
-    plan: starter
+    plan: free
     ipAllowList: []
 databases:
   - name: tomato-db
-    plan: basic-256mb
+    plan: free

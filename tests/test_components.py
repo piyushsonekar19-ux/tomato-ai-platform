@@ -1,4 +1,4 @@
-import asyncio,json,unittest
+import asyncio,json,unittest,os
 from unittest.mock import patch
 import httpx
 from tomato import providers,guards,cache,config
@@ -17,6 +17,29 @@ class Components(unittest.TestCase):
             self.assertTrue(b.acquire("gemini"));b.fail("gemini");b.fail("gemini")
             self.assertTrue(b.acquire("gemini"));self.assertFalse(b.acquire("gemini"))
             b.success("gemini");self.assertTrue(b.acquire("gemini"))
+    def test_gemini_embeddings_transport(self):
+        # A simulated HTTP response proves request format and vector normalization;
+        # this test does not call a live Gemini API.
+        original=httpx.Client
+        def handler(request):
+            self.assertTrue(request.url.path.endswith(":embedContent"))
+            self.assertEqual(request.headers["x-goog-api-key"],"test-secret")
+            data=json.loads(request.content)
+            self.assertEqual(data["outputDimensionality"],768)
+            self.assertEqual(data["taskType"],"SEMANTIC_SIMILARITY")
+            return httpx.Response(200,json={"embedding":{"values":[3.0,4.0]+[0.0]*766}})
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"test-secret"}),patch.object(config,"EMBEDDING_BACKEND","gemini"),patch.object(cache.httpx,"Client",side_effect=lambda **kwargs:original(transport=httpx.MockTransport(handler),**kwargs)):
+            vector=cache.embedding("How does gravity work?")
+            self.assertAlmostEqual(vector[0],.6)
+            self.assertAlmostEqual(vector[1],.8)
+            self.assertAlmostEqual(sum(x*x for x in vector),1)
+    def test_provider_payload(self):
+        for provider in config.providers():
+            body={"messages":[{"role":"user","content":"Hello"}],"max_tokens":42}
+            data=providers.payload(body,provider,True)
+            self.assertEqual(data["max_tokens"],42)
+            self.assertTrue(data["stream_options"]["include_usage"])
+            self.assertTrue(data["stream"])
     def test_http_adapter(self):
         async def check():
             p=config.Provider("test","test-model","https://provider.test/v1","secret",.1,.4,1,1)

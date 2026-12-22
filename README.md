@@ -1,7 +1,9 @@
 # Tomato AI Platform
 An internal, OpenAI-compatible LLM gateway with tenant controls, provider resilience, semantic caching, privacy guardrails, prompt versions, evaluation jobs, traces, and a mock refund-resolution agent.
 
-**Submission status:** source and offline tests completed. The actual live acceptance test requires two valid real-provider credentials, deployment and a public GitHub repository. Do not claim mock results as real provider results. The project is intentionally not wired to any real order or payment system.
+**Provider status:** Google Gemini and Groq are the two selected independent LLM providers. Both adapters are configured via environment variable names, not committed credentials. Real provider requests must be verified after deployment. No API key is stored in this repository.
+
+**Submission status:** source and offline tests completed. The public GitHub repository has been created after the brief unlocked. The actual live acceptance test still requires two valid real-provider credentials, deployment and real integration verification. Do not claim mock results as real provider results. The project is intentionally not wired to any real order or payment system.
 
 ## Quick start (offline)
 Python 3.12 recommended. On Windows use PowerShell in the extracted project folder.
@@ -16,9 +18,9 @@ python scripts/run_local.py
 Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, then the same install/start commands. Open http://127.0.0.1:8000, token `local-admin`. **Mock provider mode is exclusively for offline testing**. The proxy returns explicitly mock responses, including fake token counts, and does not contact Gemini or Groq.
 
 ## Real provider configuration
-1. Obtain a Google AI Studio Gemini API key and a Groq Cloud API key in your own accounts.
+1. Obtain a Google AI Studio Gemini API key and a Groq API key in your own accounts.
 2. Copy `.env.example` to `.env`. Set both keys, your own strong admin and demo secrets, accurate model names and account-specific USD token rates. Do not push `.env`.
-3. For local real mode install `pip install -r requirements-embeddings.txt`. To start on Linux/macOS: `set -a; source .env; set +a; uvicorn tomato.main:app --host 0.0.0.0 --port 8000`. On Windows load the environmental variables in PowerShell or run with `uvicorn tomato.main:app --env-file .env --port 8000` (uvicorn standard includes dotenv). Set `GATEWAY_URL=http://127.0.0.1:8000`.
+3. For local real mode, use the Gemini embedding endpoint (`EMBEDDING_BACKEND=gemini`). Optionally install `pip install -r requirements-embeddings.txt` for local Sentence Transformers. To start on Linux/macOS: `set -a; source .env; set +a; uvicorn tomato.main:app --host 0.0.0.0 --port 8000`. On Windows load the environmental variables in PowerShell or run with `uvicorn tomato.main:app --env-file .env --port 8000` (uvicorn standard includes dotenv). Set `GATEWAY_URL=http://127.0.0.1:8000`.
 4. Check providers and run `python scripts/check_live.py http://127.0.0.1:8000`. Both real keys and supported models must be valid. Depending on provider availability, adjust `GEMINI_MODEL`, `GROQ_MODEL` and rates. Google Gemini's compatibility endpoint is `https://generativelanguage.googleapis.com/v1beta/openai/`; Groq's is `https://api.groq.com/openai/v1`. See their official compatibility docs: [Gemini](https://ai.google.dev/gemini-api/docs/openai), [Groq](https://console.groq.com/docs/openai), [Groq models](https://console.groq.com/docs/models).
 5. Verify the dashboard's agent and eval run against **real** APIs. Provider counts are used as returned; prices are configurable estimates in INR, not reconciled invoices.
 
@@ -30,7 +32,7 @@ Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, then the same
 - PostgreSQL (teams, usage, prompts, traces, cache vectors)
 - Redis (durable trace queue)
 
-The Docker image installs CPU Sentence Transformers and pre-downloads the 384-dimensional MiniLM embedding model. The image needs internet access at build time. Local hash embedding mode is only an offline fallback. The reference app and eval runner call the gateway over HTTP.
+The lean Docker image uses Gemini’s 768-dimensional semantic embedding API and avoids heavyweight PyTorch dependencies. Set `GEMINI_API_KEY` securely. Exact text cache hits skip the embedding request. Local Sentence Transformers is optional via its separate requirements file; hash embedding mode is only an offline fallback. Remote embedding quota/cost is not included in the chat-token budget ledger. The reference app and eval runner call the gateway over HTTP.
 
 **One public URL option:** `tomato.main:app` combines the ASGI gateway and control apps with their original paths, starts a separate background task for workers, and uses the same database and Redis. Use this when hosting a single public service; for service isolation use Compose or independent managed services.
 
@@ -44,9 +46,9 @@ git branch -M main
 git remote add origin https://github.com/YOUR_USERNAME/tomato-ai-platform.git
 git push -u origin main
 ```
-- Deploy through a Docker-compatible provider. A Render Blueprint example is included (`render.yaml`); validate current plans and hosting costs before approving infrastructure. It provisions a web service, Postgres and Redis. Set both provider secrets through its dashboard. For a single web service use `GATEWAY_URL=http://127.0.0.1:<PORT>` (Render defaults to 10000). The admin secret is only for evaluator/demo access; never commit it.
+- Deploy through a Docker-compatible provider. A Render Blueprint example is included (`render.yaml`); validate current plans and hosting costs before approving infrastructure. It provisions a free web service, free Postgres and free Redis. Free instances may sleep or restart, and the free database expires after 30 days; review the current Render free-tier policy before deployment. Set both provider secrets through its dashboard. For a single web service use `GATEWAY_URL=http://127.0.0.1:<PORT>` (Render defaults to 10000). The admin secret is only for evaluator/demo access; never commit it.
 - If using a reverse proxy, disable buffering for SSE.
-- Ensure `MOCK_PROVIDERS=0`, `EMBEDDING_BACKEND=sentence-transformers`, and `ENABLE_EVAL_HOOKS=1` for the evaluation link. The test hooks intentionally create teams without an admin key when enabled; disable after evaluation and restrict exposure / protect against quota abuse.
+- Ensure `MOCK_PROVIDERS=0`, `EMBEDDING_BACKEND=gemini`, and `ENABLE_EVAL_HOOKS=1` for the evaluation link. The test hooks intentionally create teams without an admin key when enabled; disable after evaluation and restrict exposure / protect against quota abuse.
 - Run `python scripts/check_live.py https://YOUR_HOST` from a local terminal. Run one real eval and a real refund demo in the UI, and verify they appear in traces. Submit the public URL and repository URL to the evaluator; share the admin token through an approved private submission channel if required.
 - Docker, managed Postgres, Redis and real external providers were not available in the offline execution environment. Verify those on the selected host before submission.
 
@@ -85,7 +87,7 @@ The hot path includes auth, fixed-window key rate limit, prompt resolution, PII/
 | M1 | `gateway.py`, `providers.py`: OpenAI-compatible chat, SSE and tool call payload/deltas; bearer keys hashed SHA-256 |
 | M2 | `providers.py`: static cost/speed/quality rankings and known-model preference; retries/backoff on transient errors; in-memory per-process breaker, half-open probe, chaos |
 | M3 | `store.py`: fixed-window RPM; monthly token and INR reserves under transaction/advisory locks; provider usage settlement; usage fallback explicitly tagged estimated if upstream doesn't report |
-| M4 | `cache.py`: MiniLM embedding cosine similarity, isolated by team and request scope; threshold/TTL, conservative lexical gate preserving token order, no streaming, tools, high temperature, personalized or dynamic inputs. JSON vectors stored in SQL and scanned (limit 500); no ANN index. Hash vectors for offline only. |
+| M4 | `cache.py`: Gemini embedding cosine similarity (MiniLM optional), isolated by team and request scope; threshold/TTL, conservative lexical gate preserving token order, no streaming, tools, high temperature, personalized or dynamic inputs. JSON vectors stored in SQL and scanned (limit 500); no ANN index. Hash vectors for offline only. |
 | M5 | `guards.py`: phone/email/Aadhaar/PAN patterns, Unicode decimal normalization (including Hindi); blocked topics are exact phrase matching; JSON Schema validated with one repair attempt; no claim of classifier-grade policy coverage |
 | M6 | `control.py`, `store.py`, `worker.py`: templates, version creation and active promotion, editable datasets; four asynchronous version/model evaluation cells; exact normalized match accuracy; mean latency/cost and case results |
 | M7 | `traces.py`, `worker.py`: Redis Stream consumer and SQLite/DB spool, metadata-only request traces; p50/p95, error rate, cache hit rate and spend |

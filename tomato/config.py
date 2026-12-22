@@ -38,3 +38,6 @@ CIRCUIT_COOLDOWN = float(os.getenv("CIRCUIT_COOLDOWN", "30"))
 GATEWAY_URL = os.getenv("GATEWAY_URL", "http://127.0.0.1:8000")
 DEMO_KEY = os.getenv("DEMO_API_KEY", "")
 EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "hash")
+
+GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+GEMINI_EMBEDDING_BASE_URL = os.getenv("GEMINI_EMBEDDING_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
