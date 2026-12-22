@@ -1,4 +1,6 @@
-# Optional free-tier Render Blueprint. Review plan limits; no paid upgrades without approval.
+# Free-tier Render Blueprint with external Neon PostgreSQL.
+# Provision Neon separately. Set DATABASE_URL in the Render Dashboard (TLS pooled URL).
+# Review any existing Blueprint plan before applying; do not sync an existing deployment blindly.
 services:
   - type: web
     name: tomato-ai
@@ -7,9 +9,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: tomato-db
-          property: connectionString
+        sync: false
       - key: REDIS_URL
         fromService:
           type: keyvalue
@@ -39,6 +39,3 @@ services:
     name: tomato-redis
     plan: free
     ipAllowList: []
-databases:
-  - name: tomato-db
-    plan: free
