@@ -2,7 +2,7 @@
 
 ## 1. Deployment topology
 
-Tomato is an OpenAI-compatible LLM gateway for multiple product teams, with separate data-plane, control-plane, asynchronous worker and reference-agent modules. The Docker Compose configuration runs the gateway, control plane and worker as distinct processes, with PostgreSQL and Redis. The public assignment demo runs the ASGI apps and a background worker together in a single free Render web service to reduce hosting costs; it uses separate managed Postgres and Redis-compatible Key Value resources. This is not the same isolation or availability as the multi-process Compose topology.
+Tomato is an OpenAI-compatible LLM gateway for multiple product teams, with separate data-plane, control-plane, asynchronous worker and reference-agent modules. The Docker Compose configuration runs the gateway, control plane and worker as distinct processes, with PostgreSQL and Redis. The public assignment demo runs the ASGI apps and a background worker together in a single free Render web service to reduce hosting costs; it uses a separate Neon-hosted Lakebase Postgres database over TLS via a pooled connection and a Render Redis-compatible Key Value resource. This is not the same isolation or availability as the multi-process Compose topology.
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,7 @@ Trace metadata contains routing, provider/model, attempts, latency, input/output
 
 Potential bottlenecks include synchronous SQL budget/rate transactions, bounded vector scans, remote embedding latency, one provider connection pool, per-process circuit state, background worker throughput and the limited memory/CPU of the free web instance. Improvements: shared Redis rate limits/cache/breakers, token-aware budget reservation with reconciliation, pgvector ANN indices, independent scalable workers, queue-depth/drop alerts, distributed tracing, load shedding and capacity testing with realistic traffic. This demo trades production resilience for a low-cost testable implementation.
 
-Free Render web instances can sleep and the deployed free database has an expiry; continuous availability requires a non-expiring database and sufficient hosting/quota capacity. Do not infer production availability from a successful smoke test.
+The original Render free database expired after a 30-day trial; it was migrated on December 22, 2026, to the Neon free plan (Oregon, PostgreSQL 18). The same public application URL and previous data were preserved, and both providers, chaos fallback, SSE and newly persisted traces were verified after switching. Neon Free has no fixed trial expiry but enforces compute/egress/storage quotas; idle compute can suspend and Render free web instances can sleep. Do not infer production availability or continuous uptime from a successful smoke test.
 
 ## 9. Code map
 
