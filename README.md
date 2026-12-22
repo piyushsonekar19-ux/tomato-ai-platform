@@ -1,7 +1,7 @@
 # Tomato AI Platform
 An internal, OpenAI-compatible LLM gateway with tenant controls, provider resilience, semantic caching, privacy guardrails, prompt versions, evaluation jobs, traces, and a mock refund-resolution agent.
 
-**Provider status:** Google Gemini and Groq are the two selected independent LLM providers. Both adapters are configured via environment variable names, not committed credentials. Real provider requests must be verified after deployment. No API key is stored in this repository.
+**Provider status:** Google Gemini and Groq are the two selected independent LLM providers. Gemini 3.5 Flash-Lite and Groq GPT-OSS 120B are the defaults, configurable for account availability. Both adapters are configured via environment variables, not committed credentials. Real provider requests must be verified after deployment. No API key is stored in this repository.
 
 **Submission status:** source and offline tests completed. The public GitHub repository has been created after the brief unlocked. The actual live acceptance test still requires two valid real-provider credentials, deployment and real integration verification. Do not claim mock results as real provider results. The project is intentionally not wired to any real order or payment system.
 
@@ -21,7 +21,7 @@ Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, then the same
 1. Obtain a Google AI Studio Gemini API key and a Groq API key in your own accounts.
 2. Copy `.env.example` to `.env`. Set both keys, your own strong admin and demo secrets, accurate model names and account-specific USD token rates. Do not push `.env`.
 3. For local real mode, use the Gemini embedding endpoint (`EMBEDDING_BACKEND=gemini`). Optionally install `pip install -r requirements-embeddings.txt` for local Sentence Transformers. To start on Linux/macOS: `set -a; source .env; set +a; uvicorn tomato.main:app --host 0.0.0.0 --port 8000`. On Windows load the environmental variables in PowerShell or run with `uvicorn tomato.main:app --env-file .env --port 8000` (uvicorn standard includes dotenv). Set `GATEWAY_URL=http://127.0.0.1:8000`.
-4. Check providers and run `python scripts/check_live.py http://127.0.0.1:8000`. Both real keys and supported models must be valid. Depending on provider availability, adjust `GEMINI_MODEL`, `GROQ_MODEL` and rates. Google Gemini's compatibility endpoint is `https://generativelanguage.googleapis.com/v1beta/openai/`; Groq's is `https://api.groq.com/openai/v1`. See their official compatibility docs: [Gemini](https://ai.google.dev/gemini-api/docs/openai), [Groq](https://console.groq.com/docs/openai), [Groq models](https://console.groq.com/docs/models).
+4. Check providers and run `python scripts/check_live.py http://127.0.0.1:8000`. Both real keys and supported models must be valid. Depending on provider availability, adjust `GEMINI_MODEL`, `GROQ_MODEL` and rates. Google Gemini's compatibility endpoint is `https://generativelanguage.googleapis.com/v1beta/openai/`; Groq's is `https://api.groq.com/openai/v1`. The Gemini default uses the current Flash-Lite model because new projects may have restricted access to the older 2.5 model. See their official compatibility docs: [Gemini](https://ai.google.dev/gemini-api/docs/openai), [Groq](https://console.groq.com/docs/openai), [Groq models](https://console.groq.com/docs/models).
 5. Verify the dashboard's agent and eval run against **real** APIs. Provider counts are used as returned; prices are configurable estimates in INR, not reconciled invoices.
 
 ## Multiple-service deployment
@@ -94,8 +94,11 @@ The hot path includes auth, fixed-window key rate limit, prompt resolution, PII/
 | M8 | `agent.py`: a tool-using refund agent calling only gateway HTTP; mock order lookup, idempotent refund under DB lock, explicit UI confirmation |
 | G1 | `static/`: admin dashboard, team/key controls, budgets, policy, prompt registry, eval runs, agent and traces |
 | G2 | `scripts/load_test.py`: 50 simultaneous streams, measured offline (below) |
-| Bonus | `mcp_server.py`: optional stdio MCP server exposing spend; Unicode numeric PII detection. Not tested with MCP client or deployed publicly. |
-| Not implemented | G3 shadow traffic, A/B routing and full Hindi NER. |
+| G3 | Optional detached shadow requests; candidate usage, comparison, cost and latency stored as metadata without retaining prompts or answers. |
+| Bonus | A/B routing with observed metrics, optional MCP server exposing spend, Unicode numeric PII detection. MCP transport not tested or deployed publicly. |
+| Not implemented | Full Hindi NER; only supported pattern detection with Unicode digit normalization. |
+
+**Experiments (optional):** `AB_PERCENT` routes a deterministic percentage of auto requests to the alternate provider, tagging traces as candidate/control and reporting success rate, cost and latency. Explicit model and chaos requests are excluded. A/B requests are not served from shared cache. `SHADOW_PERCENT` mirrors a sampled safe nonstreaming text request to the other provider, skipping tools, schemas, PII, cache hits and chaos. Candidate comparison uses exact normalized text agreement, which is not an accuracy judgment. Shadow work is detached, bounded at 20 in-flight requests and debited against the same team budget. Neither user text nor model text is persisted in comparison traces. These experiments default to 0 to avoid unwanted usage. To observe the dashboard reports, enable a small percentage through environment configuration and restart. They are offline-tested, not real-provider validated.
 
 **Routing:** cheapest is lowest configured input+output rate; fastest and quality use configurable-by-code relative rankings, not measured adaptive load. For known model names, that model is preferred and others are fallback. An unknown model including auto follows team policy. Circuit state is local to gateway process; at scale put state in shared Redis and use a distributed probe lease.
 
@@ -115,15 +118,15 @@ python scripts/run_local.py
 ADMIN_TOKEN=local-admin python scripts/load_test.py --concurrency 50
 ```
 On Windows use `$env:ADMIN_TOKEN="local-admin"` before the test command.
-Measured on the provided development environment (SQLite, offline mock providers, 22 Dec 2026):
+Measured on the provided development environment (SQLite, offline mock providers, 22 Dec 2026), after combining API authentication with the atomic rate-limit transaction:
 - 50/50 completed SSE streams
-- elapsed 0.17 s
-- client p95 155.05 ms
-- gateway overhead p95 **66.62 ms** excluding measured provider interval
-- provider interval p95 21.99 ms
+- elapsed 0.15 s
+- client p95 131.77 ms
+- gateway overhead p95 **49.71 ms** excluding measured provider interval
+- provider interval p95 9.57 ms
 - traces found: 50/50
 
-The target is below 50 ms. This run **did not meet it**; no real-provider or production-infrastructure load test was performed. The raw result is in `benchmark.json`. Rerun on deployed infrastructure using the configured admin token and both endpoint URLs.
+The target is below 50 ms. This single offline run met it narrowly; the earlier run was 66.62 ms. Performance is not guaranteed across repeats or deployed infrastructure. No real-provider or production-infrastructure load test was performed. The original and latest raw results are `benchmark.json` and `benchmark-new.json`. Rerun on deployed infrastructure using the configured admin token and both endpoint URLs.
 
 ## Walkthrough prep
 Read WALKTHROUGH.md, then explain the code using tests and traces. The assignment allows AI tools but requires you personally understand every line you ship.

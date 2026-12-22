@@ -31,6 +31,10 @@ services:
         value: "0"
       - key: EMBEDDING_BACKEND
         value: gemini
+      - key: AB_PERCENT
+        value: "0"
+      - key: SHADOW_PERCENT
+        value: "0"
   - type: keyvalue
     name: tomato-redis
     plan: free

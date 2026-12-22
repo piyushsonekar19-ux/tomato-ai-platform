@@ -1,7 +1,7 @@
 import asyncio,json,unittest,os
 from unittest.mock import patch
 import httpx
-from tomato import providers,guards,cache,config
+from tomato import providers,guards,cache,config,gateway
 
 class Components(unittest.TestCase):
     def test_redaction_unicode(self):
@@ -33,6 +33,13 @@ class Components(unittest.TestCase):
             self.assertAlmostEqual(vector[0],.6)
             self.assertAlmostEqual(vector[1],.8)
             self.assertAlmostEqual(sum(x*x for x in vector),1)
+    def test_ab_routing(self):
+        ranked=config.providers()
+        with patch.object(config,"AB_PERCENT",100):
+            r,v=gateway.experiment_order(ranked,"auto",None,"01234567")
+            self.assertEqual(v,"candidate");self.assertEqual(r[0].name,ranked[1].name)
+            self.assertIsNone(gateway.experiment_order(ranked,ranked[0].model,None,"01234567")[1])
+            self.assertIsNone(gateway.experiment_order(ranked,"auto","gemini","01234567")[1])
     def test_provider_payload(self):
         for provider in config.providers():
             body={"messages":[{"role":"user","content":"Hello"}],"max_tokens":42}

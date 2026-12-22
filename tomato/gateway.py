@@ -6,6 +6,19 @@ from . import config, guards, cache, providers, traces
 from .store import db,uid,dumps
 from .providers import ProviderError
 
+# Bound detached shadow work to avoid overwhelming provider budgets or memory.
+_shadow_tasks=set()
+
+def bucket(trace_id):
+    return int(trace_id[:8],16)%100
+
+def experiment_order(ranked,requested,chaos,trace_id):
+    if config.AB_PERCENT<=0 or len(ranked)<2 or requested!="auto" or chaos:
+        return ranked,None
+    if bucket(trace_id)<config.AB_PERCENT:
+        return [ranked[1],ranked[0],*ranked[2:]],"candidate"
+    return ranked,"control"
+
 @asynccontextmanager
 async def lifespan(app):
     await asyncio.to_thread(db.init)
@@ -103,6 +116,34 @@ async def nonstream(team,body,ranked,chaos,t):
                 await settle(rid,p,(0,0));providers.breaker.release(p.name);raise
     return None,502 if last!=429 else 503
 
+async def shadow_compare(team,body,candidate,parent,main_response):
+    """Detached comparison; only sanitized cache-eligible plain text is mirrored.
+    No prompt or completion contents are persisted in the comparison trace."""
+    t=RequestTrace(team,body)
+    t.data.update(kind="shadow",parent_trace_id=parent["id"],baseline_provider=parent["provider"])
+    try:
+        response,status=await nonstream(team,body,[candidate],None,t)
+        if response:
+            a=str(main_response["choices"][0]["message"].get("content") or "").casefold().strip()
+            b=str(response["choices"][0]["message"].get("content") or "").casefold().strip()
+            t.data["exact_match"]=a==b
+            t.data["baseline_cost_inr"]=parent["cost_inr"]
+            t.data["baseline_latency_ms"]=parent["latency_ms"]
+        t.finish(status)
+    except Exception:
+        t.finish(502)
+
+def schedule_shadow(team,body,ranked,chaos,t,response):
+    if (not config.SHADOW_PERCENT or chaos or t.data.get("redactions") or
+        body.get("model","auto")!="auto" or not cache.eligible(body,0) or
+        bucket(t.data["id"])>=config.SHADOW_PERCENT or len(_shadow_tasks)>=20):
+        return
+    candidate=next((p for p in ranked if p.name!=t.data["provider"]),None)
+    if candidate is None:return
+    task=asyncio.create_task(shadow_compare(team,copy.deepcopy(body),candidate,t.data.copy(),response))
+    _shadow_tasks.add(task)
+    task.add_done_callback(_shadow_tasks.discard)
+
 async def streaming(team,body,ranked,chaos,t,request):
     for index,p in enumerate(ranked):
         if not providers.breaker.acquire(p.name):continue
@@ -162,7 +203,7 @@ async def chat(request:Request):
     request_start=time.perf_counter()
     auth=request.headers.get("authorization","")
     if not auth.lower().startswith("bearer "):return error(401,"API key required","invalid_api_key")
-    team=await asyncio.to_thread(db.authenticate,auth[7:].strip())
+    team,rate_ok=await asyncio.to_thread(db.authenticate_and_rate,auth[7:].strip())
     if not team:return error(401,"Invalid API key","invalid_api_key")
     try:body=await request.json()
     except ValueError:return error(400,"Invalid JSON","invalid_request")
@@ -170,7 +211,7 @@ async def chat(request:Request):
     t=RequestTrace(team,body);t.start=request_start
     def fail(status,msg,code):
         t.finish(status);return error(status,msg,code)
-    if not await asyncio.to_thread(db.rate,team):return fail(429,"Per-key requests per minute exceeded","rate_limit_exceeded")
+    if not rate_ok:return fail(429,"Per-key requests per minute exceeded","rate_limit_exceeded")
     try:
         if "prompt" in body:
             p=body.pop("prompt")
@@ -194,9 +235,11 @@ async def chat(request:Request):
         if header.startswith("fail-provider="):chaos=header.split("=",1)[1]
     ranked=providers.rank(team,body.get("model","auto"))
     if not ranked:return fail(503,"No LLM providers configured","providers_unavailable")
+    ranked,variant=experiment_order(ranked,body.get("model","auto"),chaos,t.data["id"])
+    if variant:t.data["ab_variant"]=variant
     entry=None
     # Bypass cache during chaos tests, and for context-sensitive calls.
-    if not chaos and cache.eligible(body,n):
+    if not chaos and not variant and cache.eligible(body,n):
         try:
             t.data["cache_eligible"]=True
             hit,entry=await asyncio.to_thread(cache.lookup,team,body)
@@ -228,6 +271,7 @@ async def chat(request:Request):
         try:await asyncio.to_thread(cache.insert,team,entry,response)
         except Exception:pass
     t.finish()
+    schedule_shadow(team,body,ranked,chaos,t,response)
     headers={"X-Cache":"MISS","X-Trace-Id":t.data["id"],"X-Provider":str(t.data["provider"])}
     if body.get("stream"):
         async def buffered():

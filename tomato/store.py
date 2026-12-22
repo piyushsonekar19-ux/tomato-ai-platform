@@ -19,6 +19,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS teams (id TEXT PRIMARY KEY, name TEXT NOT NULL, rpm INTEGER NOT NULL, budget_inr DOUBLE PRECISION NOT NULL, token_budget BIGINT NOT NULL, policy TEXT NOT NULL, blocked_topics TEXT NOT NULL, cache_ttl INTEGER NOT NULL, cache_threshold DOUBLE PRECISION NOT NULL, created DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id), hash TEXT UNIQUE NOT NULL, prefix TEXT NOT NULL, active INTEGER NOT NULL, created DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS limits (key_id TEXT NOT NULL, minute BIGINT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(key_id, minute));
+CREATE INDEX IF NOT EXISTS limits_minute ON limits(minute);
 CREATE TABLE IF NOT EXISTS usage (team_id TEXT NOT NULL, period TEXT NOT NULL, tokens BIGINT NOT NULL, inr DOUBLE PRECISION NOT NULL, reserved_tokens BIGINT NOT NULL, reserved_inr DOUBLE PRECISION NOT NULL, PRIMARY KEY(team_id, period));
 CREATE TABLE IF NOT EXISTS reservations (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, period TEXT NOT NULL, tokens BIGINT NOT NULL, inr DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS cache (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, scope TEXT NOT NULL, text TEXT NOT NULL, vector TEXT NOT NULL, response TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL, created DOUBLE PRECISION NOT NULL);
@@ -111,16 +112,18 @@ class DB:
         key="tom_"+secrets.token_urlsafe(32)
         self.write("INSERT INTO api_keys VALUES (?,?,?,?,?,?)",(uid(),team,digest(key),key[:12],1,time.time()))
         return key
-    def rate(self,team):
-        m=int(time.time()//60)
+    def authenticate_and_rate(self,key):
+        """Auth and rate limit in one DB operation/transaction; atomic upsert
+        prevents concurrent requests from overshooting the per-key window."""
+        minute=int(time.time()//60)
         with self.tx(True) as c:
-            self.lock(c,"rate:"+team["key_id"])
-            r=self.execute(c,"SELECT count FROM limits WHERE key_id=? AND minute=?",(team["key_id"],m)).fetchone()
-            if r and r["count"]>=team["rpm"]:return False
-            if not r and team["rpm"]<=0:return False
-            self.execute(c,"INSERT INTO limits VALUES (?,?,1) ON CONFLICT(key_id,minute) DO UPDATE SET count=limits.count+1",(team["key_id"],m))
-            self.execute(c,"DELETE FROM limits WHERE minute<?",(m-2,))
-            return True
+            row=self.execute(c,"SELECT t.*,k.id AS key_id FROM teams t JOIN api_keys k ON t.id=k.team_id WHERE k.hash=? AND k.active=1",(digest(key),)).fetchone()
+            if not row:return None,False
+            team=dict(row)
+            if team["rpm"]<=0:return team,False
+            result=self.execute(c,"INSERT INTO limits VALUES (?,?,1) ON CONFLICT(key_id,minute) DO UPDATE SET count=limits.count+1 WHERE limits.count<? RETURNING count",(team["key_id"],minute,team["rpm"])).fetchone()
+            self.execute(c,"DELETE FROM limits WHERE minute<?",(minute-2,))
+            return team,result is not None
     def reserve(self,team,tokens,cost):
         """Reserve conservatively, under a cross-process team lock."""
         p=month(); rid=uid(); tid=team["id"]

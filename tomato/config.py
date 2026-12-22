@@ -17,12 +17,12 @@ class Provider:
 
 def providers():
     return [
-        Provider("gemini", os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
+        Provider("gemini", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
                  os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"),
-                 os.getenv("GEMINI_API_KEY", ""), float(os.getenv("GEMINI_INPUT_USD", ".10")), float(os.getenv("GEMINI_OUTPUT_USD", ".40")), 2, 2),
+                 os.getenv("GEMINI_API_KEY", ""), float(os.getenv("GEMINI_INPUT_USD", ".30")), float(os.getenv("GEMINI_OUTPUT_USD", "2.50")), 2, 1),
         Provider("groq", os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
                  os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
-                 os.getenv("GROQ_API_KEY", ""), float(os.getenv("GROQ_INPUT_USD", ".33")), float(os.getenv("GROQ_OUTPUT_USD", ".71")), 1, 1),
+                 os.getenv("GROQ_API_KEY", ""), float(os.getenv("GROQ_INPUT_USD", ".33")), float(os.getenv("GROQ_OUTPUT_USD", ".71")), 1, 2),
     ]
 
 USD_INR = float(os.getenv("USD_INR", "85"))
@@ -41,3 +41,7 @@ EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "hash")
 
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 GEMINI_EMBEDDING_BASE_URL = os.getenv("GEMINI_EMBEDDING_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
+
+# Off by default: opt-in experiments consume real provider quota and budgets.
+AB_PERCENT = max(0,min(100,int(os.getenv("AB_PERCENT","0"))))
+SHADOW_PERCENT = max(0,min(100,int(os.getenv("SHADOW_PERCENT","0"))))

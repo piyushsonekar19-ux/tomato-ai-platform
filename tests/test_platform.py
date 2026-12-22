@@ -7,7 +7,7 @@ class Integration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp=tempfile.TemporaryDirectory()
-        env={**os.environ,"DATABASE_URL":"sqlite:///"+cls.tmp.name+"/test.db","MOCK_PROVIDERS":"1","ENABLE_EVAL_HOOKS":"1","ADMIN_TOKEN":"integration-admin","DEMO_API_KEY":"tom_demo_integration","GATEWAY_URL":BASE,"EMBEDDING_BACKEND":"hash","REDIS_URL":""}
+        env={**os.environ,"DATABASE_URL":"sqlite:///"+cls.tmp.name+"/test.db","MOCK_PROVIDERS":"1","ENABLE_EVAL_HOOKS":"1","ADMIN_TOKEN":"integration-admin","DEMO_API_KEY":"tom_demo_integration","GATEWAY_URL":BASE,"EMBEDDING_BACKEND":"hash","REDIS_URL":"","SHADOW_PERCENT":"100","AB_PERCENT":"0"}
         cls.proc=subprocess.Popen([sys.executable,"-m","uvicorn","tomato.main:app","--port","8765"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)
         cls.client=httpx.Client(base_url=BASE,timeout=25,trust_env=False)
         for _ in range(80):
@@ -28,7 +28,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.call("wrong").status_code,401)
     def test_02_providers_and_fallback(self):
         ps=self.client.get("/api/eval/providers").json()["providers"];self.assertEqual(set(ps),{"gemini","groq"})
-        key=self.team();r=self.client.post("/v1/chat/completions",headers={"Authorization":"Bearer "+key,"X-Tomato-Chaos":"fail-provider="+ps[0]},json={"model":"auto","messages":[{"role":"user","content":"Hello"}]})
+        key=self.team(policy="best_quality");r=self.client.post("/v1/chat/completions",headers={"Authorization":"Bearer "+key,"X-Tomato-Chaos":"fail-provider="+ps[0]},json={"model":"auto","messages":[{"role":"user","content":"Hello"}]})
         self.assertEqual(r.status_code,200,r.text);self.assertNotEqual(r.headers["X-Provider"],ps[0])
     def test_03_stream_tools(self):
         key=self.team()
@@ -64,6 +64,21 @@ class Integration(unittest.TestCase):
         self.assertEqual(job["status"],"complete",job);self.assertEqual(len(job["result"]),4)
         m=self.client.get("/api/admin/metrics",headers=ADMIN).json();self.assertGreater(m["requests"],0);self.assertGreater(m["cost_inr"],0)
         r=self.client.post("/api/admin/prompts/refund_classifier/2/promote",headers=ADMIN);self.assertEqual(r.status_code,200)
+    def test_09_shadow_comparison(self):
+        r=self.call(self.team(),"Explain gravity")
+        self.assertEqual(r.status_code,200)
+        parent=r.headers["X-Trace-Id"]
+        for _ in range(40):
+            rows=self.client.get("/api/admin/traces",headers=ADMIN).json()
+            match=next((x for x in rows if x.get("parent_trace_id")==parent),None)
+            if match:break
+            time.sleep(.1)
+        self.assertIsNotNone(match)
+        self.assertEqual(match["kind"],"shadow")
+        self.assertNotEqual(match["provider"],r.headers["X-Provider"])
+        self.assertTrue(match["exact_match"])
+        metrics=self.client.get("/api/admin/metrics",headers=ADMIN).json()
+        self.assertGreater(metrics["shadow"]["completed"],0)
     def test_08_redaction_trace(self):
         key=self.team();r=self.call(key,"Email test@example.com phone +91 9876543210 Aadhaar 1234 5678 9012 PAN ABCDE1234F")
         self.assertEqual(r.status_code,200)

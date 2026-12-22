@@ -45,4 +45,4 @@ Two concurrent requests could each see remaining budget and both spend it. Reser
 - tests: offline behavior, including transport mocked via HTTPX.
 
 ## Things never to claim in interview
-No real-provider credentials were used in the offline development test. The 50-stream benchmark did not reach p95 <50 ms. Docker, Postgres, Redis, real model costs, real model accuracy and the MCP transport require live verification. No shadow traffic or A/B routing is implemented. Explain these as actual trade-offs and improvements rather than making up performance numbers.
+No real-provider credentials were used in the offline development test. One optimized offline 50-stream benchmark reached 49.71 ms overhead p95; an earlier run was 66.62 ms. Do not claim sustained or production p95 performance. Docker, Postgres, Redis, real model costs, real model accuracy and the MCP transport require live verification. Shadow traffic and A/B routing are implemented and tested offline, with both disabled by default to avoid unapproved provider spend. They still require live verification. Explain these as actual trade-offs and improvements rather than making up performance numbers.

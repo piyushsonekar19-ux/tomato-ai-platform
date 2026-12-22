@@ -60,13 +60,18 @@ def trace_list(team_id:str="",limit:int=100):
 @app.get("/api/admin/metrics",dependencies=[Depends(admin)])
 def metrics():
     rows=db.all("SELECT data FROM traces WHERE created>? ORDER BY created DESC",(time.time()-86400,))
-    ts=[json.loads(x["data"]) for x in rows];l=sorted(x["latency_ms"] for x in ts)
+    all_traces=[json.loads(x["data"]) for x in rows];ts=[x for x in all_traces if x.get("kind")!="shadow"]; shadows=[x for x in all_traces if x.get("kind")=="shadow"];l=sorted(x["latency_ms"] for x in ts)
     q=lambda p:round(l[max(0,math.ceil(p*len(l))-1)],1) if l else 0
     spend={}
-    for t in ts:spend[t["team_id"]]=spend.get(t["team_id"],0)+t["cost_inr"]
+    for t in all_traces:spend[t["team_id"]]=spend.get(t["team_id"],0)+t["cost_inr"]
     names={x["id"]:x["name"] for x in db.all("SELECT id,name FROM teams")}
     eligible=sum(x.get("cache_eligible",False) for x in ts)
-    return {"requests":len(ts),"p50_ms":q(.5),"p95_ms":q(.95),"error_rate":sum(x["status"]>=400 for x in ts)/max(len(ts),1),"cache_hit_rate":sum(x["cache_hit"] for x in ts)/max(eligible,1),"cost_inr":sum(spend.values()),"spend_by_team":[{"team_id":k,"team":names.get(k,k),"inr":v} for k,v in sorted(spend.items(),key=lambda z:-z[1])],"fallbacks":sum(x["fallback"] for x in ts)}
+    experiments=[]
+    for variant in ("control","candidate"):
+        group=[x for x in ts if x.get("ab_variant")==variant]
+        if group:experiments.append({"variant":variant,"requests":len(group),"success_rate":sum(x["status"]<400 for x in group)/len(group),"mean_latency_ms":sum(x["latency_ms"] for x in group)/len(group),"cost_inr":sum(x["cost_inr"] for x in group)})
+    matchable=[x for x in shadows if "exact_match" in x]
+    return {"ab_variants":experiments,"shadow":{"requests":len(shadows),"completed":len(matchable),"exact_agreement_rate":sum(x["exact_match"] for x in matchable)/max(1,len(matchable)),"mean_latency_ms":sum(x["latency_ms"] for x in shadows)/max(1,len(shadows)),"cost_inr":sum(x["cost_inr"] for x in shadows)},"requests":len(ts),"p50_ms":q(.5),"p95_ms":q(.95),"error_rate":sum(x["status"]>=400 for x in ts)/max(len(ts),1),"cache_hit_rate":sum(x["cache_hit"] for x in ts)/max(eligible,1),"cost_inr":sum(spend.values()),"spend_by_team":[{"team_id":k,"team":names.get(k,k),"inr":v} for k,v in sorted(spend.items(),key=lambda z:-z[1])],"fallbacks":sum(x["fallback"] for x in ts)}
 @app.get("/api/admin/prompts",dependencies=[Depends(admin)])
 def prompts():return db.all("SELECT * FROM prompts ORDER BY name,version DESC")
 @app.post("/api/admin/prompts",dependencies=[Depends(admin)])
