@@ -1,9 +1,27 @@
 # Tomato AI Platform
 An internal, OpenAI-compatible LLM gateway with tenant controls, provider resilience, semantic caching, privacy guardrails, prompt versions, evaluation jobs, traces, and a mock refund-resolution agent.
 
-**Provider status:** Google Gemini and Groq are the two selected independent LLM providers. Gemini 3.5 Flash-Lite and Groq GPT-OSS 120B are the defaults, configurable for account availability. Both adapters are configured via environment variables, not committed credentials. Real provider requests must be verified after deployment. No API key is stored in this repository.
+**Provider status:** Google Gemini and Groq are the two selected independent LLM providers. Gemini 3.5 Flash-Lite and Groq GPT-OSS 120B are the defaults, configurable for account availability. Both adapters are configured via environment variables, not committed credentials. Both providers were verified via the deployed gateway on December 22, 2026. No API key is stored in this repository.
 
-**Submission status:** source and offline tests completed. The public GitHub repository has been created after the brief unlocked. The actual live acceptance test still requires two valid real-provider credentials, deployment and real integration verification. Do not claim mock results as real provider results. The project is intentionally not wired to any real order or payment system.
+**Submission status:** deployed and smoke-tested with both real providers. The public GitHub repository was created after the brief unlocked. The project is intentionally not wired to any real order or payment system.
+
+**Live demo:** [https://tomato-ai-ftie.onrender.com](https://tomato-ai-ftie.onrender.com) — free Render web service, PostgreSQL and Redis-compatible Key Value. The admin token is privately available in the Render environment dashboard; no secrets belong in this repository. Free resources can sleep or expire.
+
+### Live acceptance checks (December 22, 2026)
+- `/health`, provider discovery, and team-key creation returned HTTP 200.
+- Real Gemini and Groq chat completions and function tool calls worked; both explicit provider failures returned successful responses via the alternate provider. SSE ended with `[DONE]`.
+- Zero budget and zero RPM returned distinct 429 codes; a blocked topic returned 400. The semantic cache served an exact repeat and a paraphrase with zero provider tokens, while another team missed. JSON schema output returned valid JSON.
+- Async traces persisted to PostgreSQL; admin metrics returned latency, error rate, cache hit rate and spend. The refund agent looked up TOM-1001 via the live gateway and correctly explained its eligibility, without issuing a refund.
+- A real 2×2 evaluation over the four seeded refund cases completed. These are small demo results, not claims of general model accuracy. Costs are gateway estimates based on configured provider rates, not provider invoices.
+
+| Prompt | Model | Accuracy | Mean latency (ms) | Cost (INR) |
+|---|---|---:|---:|---:|
+| v1 | Gemini 3.5 Flash-Lite | 75% | 613.3 | 0.0041225 |
+| v1 | Groq GPT-OSS 120B | 75% | 354.9 | 0.0311219 |
+| v2 | Gemini 3.5 Flash-Lite | 100% | 653.0 | 0.0046240 |
+| v2 | Groq GPT-OSS 120B | 100% | 320.8 | 0.0369767 |
+
+Promoted v2 through the admin endpoint and verified it became active without a redeploy. JSON-schema validation was exercised live; forced schema repair and actual refund mutation were covered locally rather than forced on the public demo. The benchmark below uses mock upstreams; no 50-concurrent real-provider load test was performed.
 
 ## Quick start (offline)
 Python 3.12 recommended. On Windows use PowerShell in the extracted project folder.
