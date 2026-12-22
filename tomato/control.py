@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI,Depends,HTTPException,Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from . import config, agent
+from . import config, agent, public_demo
 from .gateway import team_data
 from .store import db,uid,dumps,month
 from .guards import redact
@@ -20,8 +20,11 @@ def admin(request:Request):
     if not config.ADMIN_TOKEN:raise HTTPException(503,"ADMIN_TOKEN must be configured")
     if not secrets.compare_digest(request.headers.get("authorization",""),"Bearer "+config.ADMIN_TOKEN):raise HTTPException(401,"Admin token required")
 
+app.include_router(public_demo.router)
 @app.get("/")
-def index():return FileResponse(ROOT/"static"/"index.html")
+def index():return FileResponse(ROOT/"static"/("demo.html" if config.PUBLIC_DEMO else "index.html"))
+@app.get("/admin")
+def admin_page():return FileResponse(ROOT/"static"/"index.html")
 @app.get("/health")
 def health():return {"status":"ok"}
 @app.get("/api/admin/teams",dependencies=[Depends(admin)])

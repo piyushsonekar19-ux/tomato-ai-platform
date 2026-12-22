@@ -1,4 +1,4 @@
-import os
+import os, hmac, hashlib
 from dataclasses import dataclass
 
 def flag(name, default=False):
@@ -37,6 +37,14 @@ CIRCUIT_THRESHOLD = int(os.getenv("CIRCUIT_THRESHOLD", "3"))
 CIRCUIT_COOLDOWN = float(os.getenv("CIRCUIT_COOLDOWN", "30"))
 GATEWAY_URL = os.getenv("GATEWAY_URL", "http://127.0.0.1:8000")
 DEMO_KEY = os.getenv("DEMO_API_KEY", "")
+PUBLIC_DEMO = flag("PUBLIC_DEMO_ENABLED", EVAL_HOOKS)
+
+def public_demo_key():
+    """Derive a separate server-only key; never disclose it to the browser."""
+    if not PUBLIC_DEMO or not DEMO_KEY:
+        return ""
+    return "tom_public_" + hmac.new(DEMO_KEY.encode(), b"tomato-public-demo-v1", hashlib.sha256).hexdigest()
+
 EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "hash")
 
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")

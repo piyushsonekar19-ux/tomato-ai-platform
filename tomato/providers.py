@@ -72,7 +72,7 @@ def mock_response(body,p):
         order=re.search(r"TOM-\d{4}",request,re.I)
         if order:
             tool=[{"id":"call_"+uuid.uuid4().hex[:8],"type":"function","function":{"name":"get_order","arguments":json.dumps({"order_id":order.group().upper()})}}]
-    if body.get("tools") and last["role"]=="tool":
+    if any(t.get("function",{}).get("name")=="issue_refund" for t in body.get("tools",[])) and last["role"]=="tool":
         try: order=json.loads(request)
         except ValueError:order={}
         if order.get("refunded")==0 and (order.get("status")=="cancelled" or order.get("days",999)<=7):

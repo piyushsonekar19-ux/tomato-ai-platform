@@ -36,7 +36,7 @@ pip install -r requirements.txt
 python scripts/run_local.py
 ```
 
-Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, then the same install/start commands. Open http://127.0.0.1:8000, token `local-admin`. **Mock provider mode is exclusively for offline testing**. The proxy returns explicitly mock responses, including fake token counts, and does not contact Gemini or Groq.
+Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, then the same install/start commands. Open http://127.0.0.1:8000 for the public demo, or http://127.0.0.1:8000/admin with token `local-admin`. **Mock provider mode is exclusively for offline testing**. The proxy returns explicitly mock responses, including fake token counts, and does not contact Gemini or Groq.
 
 ## Real provider configuration
 1. Obtain a Google AI Studio Gemini API key and a Groq API key in your own accounts.
@@ -153,11 +153,12 @@ The target is below 50 ms. This single offline run met it narrowly; the earlier 
 
 | Environment | Test access |
 | --- | --- |
-| Local mock-only dashboard | Start with `python scripts/run_local.py`; visit http://127.0.0.1:8000 and enter `local-admin` (development-only token; not accepted by the live deployment). |
+| Local mock-only dashboard | Start with `python scripts/run_local.py`; visit http://127.0.0.1:8000/admin and enter `local-admin` (development-only token; not accepted by the live deployment). |
 | Live OpenAI-compatible API | No existing login required for evaluator setup. POST `/api/eval/team` to receive a fresh per-team bearer key; use it with `POST /v1/chat/completions`. GET `/api/eval/providers` lists the accepted chaos provider names. These hooks are enabled for the assignment. |
-| Live admin dashboard, prompt registry, evals, traces and refund demo | Visit https://tomato-ai-ftie.onrender.com and enter the deployment's private `ADMIN_TOKEN`. It is stored as a Render environment secret; the owner can share it with the evaluator through an approved private submission channel. Do not publish it or provider keys. The live admin UI is not anonymously unlocked. |
+| Public evaluator dashboard | Visit https://tomato-ai-ftie.onrender.com/ — no token required. Explore live sanitized aggregate metrics, provider status, completed demo evals and prompt version metadata; run a bounded, read-only refund eligibility demo and view its request traces. |
+| Live admin dashboard and write operations | Visit https://tomato-ai-ftie.onrender.com/admin and enter the deployment's private `ADMIN_TOKEN`. It is stored as a Render environment secret; the owner can share it with the evaluator through an approved private submission channel. Do not publish it or provider keys. The live admin UI is not anonymously unlocked. |
 
-The live web page and public evaluation hooks do not depend on a user session; admin operations intentionally require authorization. See the live acceptance results and required API contract above. A free web service may take time to wake from idle. The live refund database contains four fictional orders (TOM-1001 through TOM-1004), not real customer information.
+The public dashboard and evaluation hooks do not depend on a user session; admin operations intentionally require authorization. Public demo APIs are read-only except the fixed-order eligibility lookup, which uses a separate server-only gateway key on a dedicated team, limited to two runs per UTC minute, 12 per day and 60 per month across all visitors, plus a ₹5 monthly chat budget and 100,000 token budget. Counter checks are atomic in PostgreSQL; requests contain no arbitrary user prompts and cannot issue refunds. Snapshots cache for 15 seconds, expose bounded sanitized aggregate metrics and only public-demo trace rows, and exclude tenant names, key fragments, raw prompts, case outputs and other secrets. `PUBLIC_DEMO_ENABLED=0` disables the anonymous demo without changing the required evaluation API hooks. See the live acceptance results and required API contract above. A free web service may take time to wake from idle. The live refund database contains four fictional orders (TOM-1001 through TOM-1004), not real customer information.
 
 ## AI usage log
 
@@ -169,6 +170,8 @@ AI tools are permitted by the assignment. ChatGPT provided extensive coding and 
 | 22 Dec 2026 | ChatGPT implemented provider adapters, Gemini semantic embeddings, routing, retries/fallback, budgets, PII guards, prompt registry and trace flow; assisted with optional shadow and A/B features and benchmark optimization. | Mock concurrency run recorded in benchmark JSON; real integrations verified after deployment; optional experiments not enabled live. |
 | 22 Dec 2026 | ChatGPT assisted with GitHub commits, Render free deployment, real API smoke tests, real prompt evaluations, and documentation. | Both providers, SSE, tools, chaos fallback, limits, cache isolation, observed traces, prompt promotion and refund lookup tested live; full scope and remaining limitations documented above. |
 | 22 Dec 2026 | ChatGPT assisted with migrating the Render database to Neon to avoid the original expiry, kept secrets in hosting configuration, and audited public Git history. | Matched imported table contents; verified live provider requests and fresh traces in Neon. Pattern scan of all 9 previous commits / 60 historical file blobs found no matches for known real provider keys, embedded credential URLs, private keys or secret filenames (environment interpolation excluded). This is a point-in-time scan, not a guarantee against all secret formats. |
+
+| 22 Dec 2026 | ChatGPT implemented a limited anonymous evaluator dashboard and separate protected admin page; added dedicated mock-order agent team and persistent quota counters. | 18 offline tests passed, including anonymous access, admin authorization, atomic quota enforcement and no mock refund mutation. |
 
 Future entries will record actual dated changes and verification; no backdated commits or invented usage are claimed.
 

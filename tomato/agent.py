@@ -27,13 +27,16 @@ def tool(name,args,allowed,seen):
             return {"status":"refunded","order_id":order_id,"amount_inr":row["amount"]}
     return {"error":"Unknown tool"}
 
-async def run(message,key,confirm=False):
+async def run(message,key,confirm=False,read_only=False):
     messages=[{"role":"system","content":"You are Tomato's refund agent. Use tools, never invent order details or claim success without a tool result. Customers must explicitly request a refund and authorize it in the UI. A cancelled order or a delivered order within 7 days may be refunded once. If unavailable, explain. After issuing a refund, summarize and stop."},{"role":"user","content":message}]
+    if read_only:
+        messages[0]["content"]="You are Tomato's demo refund eligibility agent. Use get_order to inspect the fictional order. Explain whether the order is eligible based on cancellation, delivery within 7 days, and not already refunded. This is a read-only demo; never issue or claim to issue a refund."
     events=[]; trace_ids=[];seen=set()
-    allowed=confirm and "refund" in message.lower()
+    allowed=not read_only and confirm and "refund" in message.lower()
+    tools=TOOLS[:1] if read_only else TOOLS
     async with httpx.AsyncClient(timeout=90,trust_env=False) as client:
         for _ in range(5):
-            response=await client.post(config.GATEWAY_URL.rstrip("/")+"/v1/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":"auto","messages":messages,"tools":TOOLS,"temperature":0,"max_tokens":512})
+            response=await client.post(config.GATEWAY_URL.rstrip("/")+"/v1/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":"auto","messages":messages,"tools":tools,"temperature":0,"max_tokens":512})
             if response.headers.get("X-Trace-Id"):trace_ids.append(response.headers["X-Trace-Id"])
             if response.status_code!=200:return {"answer":"Gateway could not complete the request.","events":events,"trace_ids":trace_ids,"error":response.status_code}
             msg=response.json()["choices"][0]["message"]
@@ -45,7 +48,7 @@ async def run(message,key,confirm=False):
                 name=call["function"]["name"]
                 try:args=json.loads(call["function"]["arguments"])
                 except (ValueError,TypeError):args={}
-                result=tool(name,args,allowed,seen)
+                result={"error":"Public demo is read-only"} if read_only and name!="get_order" else tool(name,args,allowed,seen)
                 events.append({"tool":name,"result":result})
                 messages.append({"role":"tool","tool_call_id":call["id"],"content":dumps(result)})
                 if result.get("status") in ("refunded","already_refunded"):

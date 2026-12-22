@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS trace_queue (id TEXT PRIMARY KEY, payload TEXT NOT NU
 CREATE TABLE IF NOT EXISTS prompts (name TEXT NOT NULL, version INTEGER NOT NULL, template TEXT NOT NULL, active INTEGER NOT NULL, created DOUBLE PRECISION NOT NULL, PRIMARY KEY(name,version));
 CREATE TABLE IF NOT EXISTS datasets (id TEXT PRIMARY KEY, name TEXT NOT NULL, cases TEXT NOT NULL, created DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS eval_jobs (id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT NOT NULL, result TEXT, created DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS public_demo_limits (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, item TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, status TEXT NOT NULL, days INTEGER NOT NULL, refunded INTEGER NOT NULL);
 """
 
@@ -98,6 +99,11 @@ class DB:
             try:self.create_team({"name":"Refund Demo","rpm":60,"budget_inr":100,"token_budget":500000},config.DEMO_KEY)
             except Exception:
                 if not self.authenticate(config.DEMO_KEY):raise
+        public_key=config.public_demo_key()
+        if public_key and not self.one("SELECT id FROM api_keys WHERE hash=?",(digest(public_key),)):
+            try:self.create_team({"name":"Public Demo","rpm":15,"budget_inr":5,"token_budget":100000,"cache_ttl":0},public_key)
+            except Exception:
+                if not self.one("SELECT id FROM api_keys WHERE hash=?",(digest(public_key),)):raise
     def create_team(self,data,key=None):
         tid=uid(); key=key or "tom_"+secrets.token_urlsafe(32)
         row=(tid,data.get("name","Evaluation Team"),int(data.get("rpm",60)),float(data.get("budget_inr",1000)),int(data.get("token_budget",1000000)),data.get("policy","cheapest"),dumps(data.get("blocked_topics",[])),int(data.get("cache_ttl",600)),float(data.get("cache_threshold",.95)),time.time())

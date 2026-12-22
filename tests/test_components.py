@@ -66,4 +66,27 @@ class Components(unittest.TestCase):
                     events=[e async for e in providers.stream(req,p,None)]
                     self.assertIn("tool_calls",events[0]["choices"][0]["delta"])
         asyncio.run(check())
+    def test_public_demo_quota_atomic(self):
+        from tomato import public_demo
+        from tomato.store import DB
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import datetime,timezone
+        test_db=DB("sqlite:///:memory:")
+        test_db.write("CREATE TABLE public_demo_limits (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL)")
+        clock=datetime(2026,12,22,12,0,tzinfo=timezone.utc)
+        with patch.object(public_demo,"db",test_db),patch.object(public_demo,"datetime") as dt:
+            dt.now.return_value=clock
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                results=list(pool.map(lambda _:public_demo.reserve_run(),range(10)))
+            self.assertEqual(sum(results),2)
+            dt.now.return_value=clock.replace(minute=1)
+            self.assertTrue(public_demo.reserve_run())
+            day=public_demo.quota_buckets(clock)[1]
+            test_db.write("UPDATE public_demo_limits SET count=? WHERE bucket=?",(12,day))
+            self.assertFalse(public_demo.reserve_run())
+            dt.now.return_value=clock.replace(day=23)
+            self.assertTrue(public_demo.reserve_run())
+            month=public_demo.quota_buckets(clock)[2]
+            test_db.write("UPDATE public_demo_limits SET count=? WHERE bucket=?",(60,month))
+            self.assertFalse(public_demo.reserve_run())
 if __name__=="__main__":unittest.main()

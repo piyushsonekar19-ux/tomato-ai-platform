@@ -72,7 +72,13 @@ Potential bottlenecks include synchronous SQL budget/rate transactions, bounded 
 
 The original Render free database expired after a 30-day trial; it was migrated on December 22, 2026, to the Neon free plan (Oregon, PostgreSQL 18). The same public application URL and previous data were preserved, and both providers, chaos fallback, SSE and newly persisted traces were verified after switching. Neon Free has no fixed trial expiry but enforces compute/egress/storage quotas; idle compute can suspend and Render free web instances can sleep. Do not infer production availability or continuous uptime from a successful smoke test.
 
-## 9. Code map
+## 9. Public evaluator dashboard
+
+The public root page serves a restricted dashboard; the private admin page remains at `/admin`. The new `/api/demo/snapshot` endpoint returns a cached, bounded aggregate of recent gateway metrics, provider configuration names, public classifier version metadata, historical demo eval metrics and allowlisted fictional order fields. Only the dedicated public demo team's trace metadata is exposed; tenant IDs, key prefixes, prompts and arbitrary case outputs are omitted. GET requests do not call providers.
+
+The demo eligibility endpoint accepts only four fixed mock order IDs. It derives a separate server-only gateway key from the deployment's existing demo secret, persists only its hash in the key table, and uses a dedicated team budget (₹5/month and 100,000 tokens). A transactional quota table with an advisory lock limits global runs to two per minute, 12 per UTC day, and 60 per UTC month. The read-only agent has only the lookup tool and explicitly rejects any attempted mutation. All admin routes retain the original bearer-token dependency. The shared demo capacity can be exhausted by other visitors; this is an intentional bounded-cost trade-off. Disable anonymous access with PUBLIC_DEMO_ENABLED=0.
+
+## 10. Code map
 
 - `tomato/gateway.py`: OpenAI-compatible routes, request lifecycle, accounting, streaming, trace metadata.
 - `tomato/providers.py`: provider HTTP adapters, route policy, retry/fallback and circuit breaker.
@@ -80,6 +86,7 @@ The original Render free database expired after a 30-day trial; it was migrated 
 - `tomato/cache.py`, `tomato/guards.py`: embeddings, tenant-scoped cache, PII/topic checks and schema validation.
 - `tomato/traces.py`, `tomato/worker.py`: async publisher, trace consumption and eval jobs.
 - `tomato/control.py`, `static/`: admin API and dashboard.
+- `tomato/public_demo.py`, `static/demo.*`: restricted anonymous dashboard and bounded read-only agent.
 - `tomato/agent.py`: mock order/refund tool loop over gateway HTTP.
 - `tomato/main.py`: combined ASGI app and background worker lifecycle.
 - `Dockerfile`, `compose.yaml`, `render.yaml`: deployment configurations.
