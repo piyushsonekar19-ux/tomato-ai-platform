@@ -1,0 +1,9 @@
+{
+  "concurrency": 50,
+  "successful": 50,
+  "elapsed_s": 0.17,
+  "client_p95_ms": 155.05,
+  "traces_found": 50,
+  "gateway_overhead_p95_ms": 66.62,
+  "provider_time_p95_ms": 21.99
+}

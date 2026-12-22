@@ -1,0 +1,40 @@
+# Optional Render Blueprint. Paid instances/storage may be required; review costs first.
+services:
+  - type: web
+    name: tomato-ai
+    runtime: docker
+    plan: standard
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-redis
+          property: connectionString
+      - key: GATEWAY_URL
+        value: http://127.0.0.1:10000
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: DEMO_API_KEY
+        generateValue: true
+      - key: ENABLE_EVAL_HOOKS
+        value: "1"
+      - key: MOCK_PROVIDERS
+        value: "0"
+      - key: EMBEDDING_BACKEND
+        value: sentence-transformers
+  - type: keyvalue
+    name: tomato-redis
+    plan: starter
+    ipAllowList: []
+databases:
+  - name: tomato-db
+    plan: basic-256mb

@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tomato
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tomato -d tomato"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes: [redisdata:/data]
+  gateway:
+    build: .
+    env_file: .env
+    environment: &common
+      DATABASE_URL: postgresql://tomato:${POSTGRES_PASSWORD}@postgres:5432/tomato
+      REDIS_URL: redis://redis:6379/0
+      GATEWAY_URL: http://gateway:8000
+    command: uvicorn tomato.gateway:app --host 0.0.0.0 --port 8000
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+  control:
+    build: .
+    env_file: .env
+    environment: *common
+    command: uvicorn tomato.control:app --host 0.0.0.0 --port 8001
+    ports: ["8001:8001"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      gateway: {condition: service_started}
+  worker:
+    build: .
+    env_file: .env
+    environment: *common
+    command: python -m tomato.worker
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+      gateway: {condition: service_started}
+volumes:
+  pgdata:
+  redisdata:
