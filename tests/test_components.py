@@ -11,6 +11,27 @@ class Components(unittest.TestCase):
     def test_cache_context_gate(self):
         self.assertNotEqual(cache.critical("Does a cat eat a dog?"),cache.critical("Does a dog eat a cat?"))
         self.assertFalse(cache.eligible({"messages":[{"role":"user","content":"What is my account balance?"}]},0))
+    def test_cache_ttl_default_and_expiry(self):
+        from tomato.store import DB
+        test_db=DB("sqlite:///:memory:")
+        test_db.init()
+        _,key=test_db.create_team({})
+        team=test_db.authenticate(key)
+        self.assertEqual(team["cache_ttl"],3600)
+        for ttl in (600,0):
+            _,override=test_db.create_team({"cache_ttl":ttl})
+            self.assertEqual(test_db.authenticate(override)["cache_ttl"],ttl)
+        body={"model":"auto","messages":[{"role":"user","content":"Explain gravity"}]}
+        response={"choices":[{"message":{"content":"Gravity attracts mass."}}]}
+        with patch.object(cache,"db",test_db),patch.object(cache,"embedding",return_value=[1.0]),patch.object(cache.time,"time",return_value=1000):
+            entry=(cache.scope(body,team["policy"]),"Explain gravity",[1.0])
+            cache.insert(team,entry,response)
+            self.assertEqual(test_db.one("SELECT expires FROM cache WHERE team_id=?",(team["id"],))["expires"],4600)
+            self.assertEqual(cache.lookup(team,body)[0],response)
+            with patch.object(cache.time,"time",return_value=4599):
+                self.assertEqual(cache.lookup(team,body)[0],response)
+            with patch.object(cache.time,"time",return_value=4600):
+                self.assertIsNone(cache.lookup(team,body)[0])
     def test_breaker(self):
         b=providers.Breaker()
         with patch.object(config,"CIRCUIT_THRESHOLD",2),patch.object(config,"CIRCUIT_COOLDOWN",0):

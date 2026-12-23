@@ -106,7 +106,7 @@ class DB:
                 if not self.one("SELECT id FROM api_keys WHERE hash=?",(digest(public_key),)):raise
     def create_team(self,data,key=None):
         tid=uid(); key=key or "tom_"+secrets.token_urlsafe(32)
-        row=(tid,data.get("name","Evaluation Team"),int(data.get("rpm",60)),float(data.get("budget_inr",1000)),int(data.get("token_budget",1000000)),data.get("policy","cheapest"),dumps(data.get("blocked_topics",[])),int(data.get("cache_ttl",600)),float(data.get("cache_threshold",.95)),time.time())
+        row=(tid,data.get("name","Evaluation Team"),int(data.get("rpm",60)),float(data.get("budget_inr",1000)),int(data.get("token_budget",1000000)),data.get("policy","cheapest"),dumps(data.get("blocked_topics",[])),int(data.get("cache_ttl",3600)),float(data.get("cache_threshold",.95)),time.time())
         with self.tx(True) as c:
             self.execute(c,"INSERT INTO teams VALUES (?,?,?,?,?,?,?,?,?,?)",row)
             self.execute(c,"INSERT INTO api_keys VALUES (?,?,?,?,?,?)",(uid(),tid,digest(key),key[:12],1,time.time()))
